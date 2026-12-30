@@ -162,7 +162,7 @@ function go(p) {
 function render() {
   const link = (t, p) => btn(t, `go('${p}')`, page === p ? "active" : "");
   $("header").innerHTML =
-    btn(ic("sprout") + "AgriSync", "resetMarket()", "logo") +
+    btn('<img src="/mark.svg" alt="">Agr<span>ı</span>Sync', "resetMarket()", "logo", "AgriSync") +
     `<nav>${link("Marketplace", "market")}${u ? link("Dashboard", "desk") + link("Wallet", "wallet") : btn("Transport", "transport()") + btn("How it works", "about()")}</nav><div class=row>${u ? round("heart", "favorites()", "Saved produce", saved ? "liked" : "") + btn(ic("bell") + (u.alerts.length || ""), "alerts()", "round", "Notifications") + btn(ic("user-round") + e(u.name.split(" ")[0].slice(0, 10)), "profile()", "outline") : btn("Log in", "auth()") + btn("Get started " + ic("arrow-up-right"), "auth(true)", "green")}</div>`;
   if (!u) page = "market";
   if (page === "market") market();
