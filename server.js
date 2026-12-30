@@ -4,6 +4,7 @@ const express = require("express"),
   db = new (require("node:sqlite").DatabaseSync)(
     process.env.DB || (process.env.VERCEL ? "/tmp/agrisync.db" : "store.db"),
   );
+app.get("/", (req,res)=>res.type("html").send(require("node:fs").readFileSync(__dirname+"/index.html","utf8")));
 app.use(express.static("public"), express.json({ limit: "1mb" }));
 app.use("/icons", express.static("node_modules/lucide-static/icons"));
 app.use(
