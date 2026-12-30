@@ -69,8 +69,9 @@ const server = require("./server").listen(0, async () => {
     await test("signup", creds, true);
     const phone = "+2348012340000";
     await test("signup", { phone, idToken: "fake" }, true);
-    const firebaseAuth = require("firebase-admin/auth").getAuth();
-    firebaseAuth.verifyIdToken = async () => ({
+    const firebaseAuth = require("./firebase");
+    firebaseAuth.decode = async () => ({
+      sub: "test",
       firebase: { sign_in_provider: "phone" },
       phone_number: phone,
       auth_time: Date.now() / 1000,
