@@ -66,7 +66,30 @@ const server = require("./server").listen(0, async () => {
     );
     let test = client(),
       creds = { phone: "08012340000", password: "testaccount" };
+    await test("signup", creds, true);
+    const phone = "+2348012340000";
+    await test("signup", { phone, idToken: "fake" }, true);
+    const firebaseAuth = require("firebase-admin/auth").getAuth();
+    firebaseAuth.verifyIdToken = async () => ({
+      firebase: { sign_in_provider: "phone" },
+      phone_number: phone,
+      auth_time: Date.now() / 1000,
+    });
+    await test(
+      "signup",
+      {
+        ...creds,
+        phone: "+2348012340001",
+        role: "Buyer",
+        name: "Test",
+        location: "Jos",
+        idToken: "mock",
+      },
+      true,
+    );
+    creds.phone = phone;
     await test("signup", {
+      idToken: "mock",
       role: "Buyer",
       name: "Test",
       location: "Jos",

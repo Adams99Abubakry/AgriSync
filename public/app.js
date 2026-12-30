@@ -48,7 +48,11 @@ function modal(title, html) {
   dlg.innerHTML =
     `<div class=bar><h2>${title}</h2>${round("x", "dlg.close()", "Close")}</div><div class=notice></div>` +
     html;
-  if (!dlg.open) dlg.showModal();
+  if (dlg.open && dlg.matches(":modal") === !!$("#captcha")) dlg.close();
+  if (!dlg.open) {
+    if ($("#captcha")) dlg.show();
+    else dlg.showModal();
+  }
   dlg.scrollTop = 0;
 }
 function warn(t) {
@@ -151,6 +155,17 @@ async function submitForm(ev, a, id, target) {
       return warn("Choose a valid photo");
     }
   }
+  if (a === "signup" && data.firebase) {
+    b.phone = normalizePhone(b.phone);
+    try {
+      b.idToken = await (
+        await import("/phone.js")
+      ).confirmCode(f, b.phone, b.code);
+    } catch (err) {
+      return warn(phoneMessage(err));
+    }
+    delete b.code;
+  }
   send(a, b);
 }
 function go(p) {
@@ -162,7 +177,12 @@ function go(p) {
 function render() {
   const link = (t, p) => btn(t, `go('${p}')`, page === p ? "active" : "");
   $("header").innerHTML =
-    btn('<img src="/mark.svg" alt="">Agr<span>ı</span>Sync', "resetMarket()", "logo", "AgriSync") +
+    btn(
+      '<img src="/mark.svg" alt="">Agr<span>ı</span>Sync',
+      "resetMarket()",
+      "logo",
+      "AgriSync",
+    ) +
     `<nav>${link("Marketplace", "market")}${u ? link("Dashboard", "desk") + link("Wallet", "wallet") : btn("Transport", "transport()") + btn("How it works", "about()")}</nav><div class=row>${u ? round("heart", "favorites()", "Saved produce", saved ? "liked" : "") + btn(ic("bell") + (u.alerts.length || ""), "alerts()", "round", "Notifications") + btn(ic("user-round") + e(u.name.split(" ")[0].slice(0, 10)), "profile()", "outline") : btn("Log in", "auth()") + btn("Get started " + ic("arrow-up-right"), "auth(true)", "green")}</div>`;
   if (!u) page = "market";
   if (page === "market") market();
@@ -248,12 +268,50 @@ function favorite(id) {
     auth();
   } else send("save", { id });
 }
+function phoneMessage(err) {
+  if (!err.code) return err.message;
+  return (
+    {
+      "auth/configuration-not-found":
+        "Firebase Authentication setup is pending.",
+      "auth/operation-not-allowed": "Phone sign-up is disabled in Firebase.",
+      "auth/unauthorized-domain":
+        "This website needs authorization in Firebase.",
+      "auth/invalid-verification-code": "Incorrect code. Try again.",
+      "auth/billing-not-enabled":
+        "Live SMS requires billing. Use a configured Firebase test number.",
+      "auth/too-many-requests": "Too many attempts. Try again later.",
+      "auth/code-expired": "Code expired. Request another.",
+    }[err.code] || "Phone verification unavailable (" + err.code + ")."
+  );
+}
+function normalizePhone(value) {
+  return value.replace(/[\s()-]/g, "").replace(/^0(?=[789]\d{9}$)/, "+234");
+}
 async function otp() {
+  const f = $("dialog form"),
+    button = f.querySelector("button[type=button]");
+  const phone = normalizePhone(f.phone.value);
+  if (!/^\+234[789]\d{9}$/.test(phone))
+    return warn("Use a number like +2348012345678.");
+  f.phone.value = phone;
+  button.disabled = true;
+  button.textContent = "Checking…";
   try {
-    await fetchData({ action: "otp", phone: $("dialog form").phone.value });
-    warn("Code sent. Check your phone.");
+    if (data.firebase) await (await import("/phone.js")).requestCode(f, phone);
+    else await fetchData({ action: "otp", phone });
+    button.textContent = "Resend code in 60s";
+    setTimeout(() => {
+      button.disabled = false;
+      button.textContent = "Resend code";
+    }, 60000);
+    f.code.value = "";
+    f.code.focus();
+    warn("Enter your SMS code or configured Firebase test code.");
   } catch (err) {
-    warn(err.message);
+    button.disabled = false;
+    button.textContent = "Send SMS code";
+    warn(phoneMessage(err));
   }
 }
 function auth(sign = false, role = "Buyer") {
@@ -273,7 +331,9 @@ function auth(sign = false, role = "Buyer") {
           "tel",
         ) +
         (sign && data.sms
-          ? btn("Send SMS code", "otp()", "outline") + field("code", "SMS code")
+          ? '<small>By requesting a code you agree to phone verification and fraud prevention by the provider. SMS rates may apply.</small><div id="captcha"></div>' +
+            btn("Send SMS code", "otp()", "outline") +
+            field("code", "SMS code")
           : "") +
         field(
           "password",

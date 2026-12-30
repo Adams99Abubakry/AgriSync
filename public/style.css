@@ -548,8 +548,45 @@ dialog {
     padding: 6px;
   }
 }
-.logo{gap:0;font-weight:850}
-.logo img{height:44px;margin-right:7px}
-.logo span{position:relative}
-.logo span:before{content:"";position:absolute;width:.32em;height:.42em;background:#ffb220;top:.01em;left:-.1em;transform:rotate(-22deg);border-radius:0 90%}
-@media(max-width:560px){.logo img{height:35px;margin-right:4px}}
+.logo {
+  gap: 0;
+  font-weight: 850;
+}
+.logo img {
+  height: 44px;
+  margin-right: 7px;
+}
+.logo span {
+  position: relative;
+}
+.logo span:before {
+  content: "";
+  position: absolute;
+  width: 0.32em;
+  height: 0.42em;
+  background: #ffb220;
+  top: 0.01em;
+  left: -0.1em;
+  transform: rotate(-22deg);
+  border-radius: 0 90%;
+}
+@media (max-width: 560px) {
+  .logo img {
+    height: 35px;
+    margin-right: 4px;
+  }
+}
+dialog[open]:not(:modal) {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  z-index: 50;
+  box-shadow: 0 0 0 200vmax #04180f88;
+}
+body:has(dialog[open]:not(:modal)) :is(header, main) {
+  pointer-events: none;
+}
+button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}

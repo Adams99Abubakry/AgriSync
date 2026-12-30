@@ -4,7 +4,11 @@ const express = require("express"),
   db = new (require("node:sqlite").DatabaseSync)(
     process.env.DB || (process.env.VERCEL ? "/tmp/agrisync.db" : "store.db"),
   );
-app.get("/", (req,res)=>res.type("html").send(require("node:fs").readFileSync(__dirname+"/index.html","utf8")));
+app.get("/", (req, res) =>
+  res
+    .type("html")
+    .send(require("node:fs").readFileSync(__dirname + "/index.html", "utf8")),
+);
 app.use(express.static("public"), express.json({ limit: "1mb" }));
 app.use("/icons", express.static("node_modules/lucide-static/icons"));
 app.use(
@@ -111,6 +115,7 @@ function check(ok, message = "Action unavailable") {
   if (!ok) throw Error(message);
 }
 const parties = (j) => [j.farmer, j.driver, j.buyer].filter(Boolean);
+const { verifyPhone } = require("./firebase");
 const { sms, verify, allow } = require("./verify");
 const pool = process.env.DATABASE_URL
   ? new (require("pg").Pool)({
@@ -132,7 +137,10 @@ app.post("/api", async (req, res) => {
       await verify(b, ip);
       return res.json({ sent: true });
     }
-    if (sms && a === "signup") await verify(b, ip);
+    if (a === "signup") {
+      if (sms) await verify(b, ip);
+      else await verifyPhone(b);
+    }
     let s;
     if (pool) {
       conn = await pool.connect();
@@ -175,6 +183,8 @@ app.post("/api", async (req, res) => {
         let phone = str("phone"),
           p = str("password", 200);
         u = users.find((v) => v.phone === phone);
+        if (!u && a === "login" && /^0[789][0-9]{9}$/.test(phone))
+          u = users.find((v) => v.phone === "+234" + phone.slice(1));
         if (a === "signup") {
           check(
             !u && /^\+?\d{9,15}$/.test(phone),
@@ -365,7 +375,8 @@ app.post("/api", async (req, res) => {
     } else if (a) save(s);
     const admin = u?.role === "Admin";
     res.json({
-      sms,
+      sms: true,
+      firebase: !sms,
       demo,
       rates: s.rates,
       me: u ? { ...u, password: undefined } : null,
