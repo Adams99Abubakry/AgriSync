@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 process.env.DB = ":memory:";
 process.env.DEMO = "1";
 delete process.env.DATABASE_URL;
-delete process.env.TWILIO_VERIFY_SERVICE_SID;
+
 const server = require("./server").listen(0, async () => {
   try {
     function client() {
@@ -64,40 +64,37 @@ const server = require("./server").listen(0, async () => {
       (await farmer("cancel", { id: request.id })).me.balance,
       517575,
     );
-    let test = client(),
-      creds = { phone: "08012340000", password: "testaccount" };
-    await test("signup", creds, true);
-    const phone = "+2348012340000";
-    await test("signup", { phone, idToken: "fake" }, true);
-    const firebaseAuth = require("./firebase");
-    firebaseAuth.decode = async () => ({
+    const test = client();
+    await test("email", {}, true);
+    await test("email", { idToken: "fake" }, true);
+    const claims = {
       sub: "test",
-      firebase: { sign_in_provider: "phone" },
-      phone_number: phone,
-      auth_time: Date.now() / 1000,
-    });
-    await test(
-      "signup",
-      {
-        ...creds,
-        phone: "+2348012340001",
-        role: "Buyer",
-        name: "Test",
-        location: "Jos",
-        idToken: "mock",
-      },
-      true,
-    );
-    creds.phone = phone;
-    await test("signup", {
-      idToken: "mock",
-      role: "Buyer",
+      firebase: { sign_in_provider: "password" },
+      email: "user@example.com",
+      email_verified: false,
+    };
+    require("./firebase").decode = async () => claims;
+    const token = { idToken: "mock" };
+    await test("email", token, true);
+    claims.email_verified = true;
+    assert.equal((await test("email", token)).needsProfile, true);
+    const profile = {
+      ...token,
+      phone: "08012340000",
       name: "Test",
       location: "Jos",
-      ...creds,
-    });
+    };
+    await test("email", { ...profile, role: "Admin" }, true);
+    const result = await test("email", { ...profile, role: "Buyer" });
+    assert.equal(result.me.email, claims.email);
     await test("logout");
-    await test("login", creds);
+    const signed = await test("email", { ...token, role: "Admin" });
+    assert.equal(result.me.id, signed.me.id);
+    assert.equal(signed.me.role, "Buyer");
+    assert.notEqual(
+      (await buyer("demo", { role: "Buyer" })).me.id,
+      result.me.id,
+    );
     console.log(
       "Role, delivery, commission, refund, dispute and auth tests passed",
     );

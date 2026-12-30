@@ -48,11 +48,7 @@ function modal(title, html) {
   dlg.innerHTML =
     `<div class=bar><h2>${title}</h2>${round("x", "dlg.close()", "Close")}</div><div class=notice></div>` +
     html;
-  if (dlg.open && dlg.matches(":modal") === !!$("#captcha")) dlg.close();
-  if (!dlg.open) {
-    if ($("#captcha")) dlg.show();
-    else dlg.showModal();
-  }
+  if (!dlg.open) dlg.showModal();
   dlg.scrollTop = 0;
 }
 function warn(t) {
@@ -83,9 +79,13 @@ async function send(action = "", b = {}) {
   busy = true;
   version++;
   try {
-    data = await fetchData({ ...b, action });
+    const response = await fetchData({ ...b, action });
+    if (response.needsProfile) return profileSetup();
+    if (action === "email")
+      import("/email.js").then((m) => m.clear()).catch(() => {});
+    data = response;
     u = data.me;
-    if (["login", "demo", "signup"].includes(action)) {
+    if (["login", "demo", "email"].includes(action)) {
       page = u.role === "Buyer" ? "market" : "desk";
       saved = false;
     }
@@ -117,7 +117,7 @@ async function send(action = "", b = {}) {
     )
       trip(b.id);
     if (
-      ["login", "demo", "signup"].includes(action) &&
+      ["login", "demo", "email"].includes(action) &&
       pending &&
       u.role === "Buyer"
     )
@@ -155,17 +155,8 @@ async function submitForm(ev, a, id, target) {
       return warn("Choose a valid photo");
     }
   }
-  if (a === "signup" && data.firebase) {
-    b.phone = normalizePhone(b.phone);
-    try {
-      b.idToken = await (
-        await import("/phone.js")
-      ).confirmCode(f, b.phone, b.code);
-    } catch (err) {
-      return warn(phoneMessage(err));
-    }
-    delete b.code;
-  }
+  if (["register", "signin", "reset", "complete"].includes(a))
+    return emailFlow(a, b, f);
   send(a, b);
 }
 function go(p) {
@@ -268,82 +259,29 @@ function favorite(id) {
     auth();
   } else send("save", { id });
 }
-function phoneMessage(err) {
-  if (!err.code) return err.message;
-  return (
-    {
-      "auth/configuration-not-found":
-        "Firebase Authentication setup is pending.",
-      "auth/operation-not-allowed": "Phone sign-up is disabled in Firebase.",
-      "auth/unauthorized-domain":
-        "This website needs authorization in Firebase.",
-      "auth/invalid-verification-code": "Incorrect code. Try again.",
-      "auth/billing-not-enabled":
-        "Live SMS requires billing. Use a configured Firebase test number.",
-      "auth/too-many-requests": "Too many attempts. Try again later.",
-      "auth/code-expired": "Code expired. Request another.",
-    }[err.code] || "Phone verification unavailable (" + err.code + ")."
-  );
-}
-function normalizePhone(value) {
-  return value.replace(/[\s()-]/g, "").replace(/^0(?=[789]\d{9}$)/, "+234");
-}
-async function otp() {
-  const f = $("dialog form"),
-    button = f.querySelector("button[type=button]");
-  const phone = normalizePhone(f.phone.value);
-  if (!/^\+234[789]\d{9}$/.test(phone))
-    return warn("Use a number like +2348012345678.");
-  f.phone.value = phone;
-  button.disabled = true;
-  button.textContent = "Checking…";
-  try {
-    if (data.firebase) await (await import("/phone.js")).requestCode(f, phone);
-    else await fetchData({ action: "otp", phone });
-    button.textContent = "Resend code in 60s";
-    setTimeout(() => {
-      button.disabled = false;
-      button.textContent = "Resend code";
-    }, 60000);
-    f.code.value = "";
-    f.code.focus();
-    warn("Enter your SMS code or configured Firebase test code.");
-  } catch (err) {
-    button.disabled = false;
-    button.textContent = "Send SMS code";
-    warn(phoneMessage(err));
-  }
-}
+let selectedRole = "Buyer";
 function auth(sign = false, role = "Buyer") {
+  selectedRole = role;
   modal(
     sign ? "Create account" : "Welcome back",
     form(
-      sign ? "signup" : "login",
-      (sign
-        ? sel("role", "I am a", roles.slice(0, 3), role) +
-          field("name", "Full name") +
-          field("location", "Town and state")
-        : "") +
-        field(
-          "phone",
-          data.sms ? "Phone number (+234…)" : "Phone number",
-          "",
-          "tel",
-        ) +
-        (sign && data.sms
-          ? '<small>By requesting a code you agree to phone verification and fraud prevention by the provider. SMS rates may apply.</small><div id="captcha"></div>' +
-            btn("Send SMS code", "otp()", "outline") +
-            field("code", "SMS code")
-          : "") +
+      sign ? "register" : "signin",
+      field("email", "Email address", "", "email", 'autocomplete="email"') +
         field(
           "password",
-          "Password · 8+ characters",
+          sign ? "Password · 8+ characters" : "Password",
           "",
           "password",
-          "minlength=8",
+          sign
+            ? 'minlength="8" autocomplete="new-password"'
+            : 'autocomplete="current-password"',
         ),
-      sign ? "Sign up" : "Log in",
+      sign ? "Send verification email" : "Log in",
     ) +
+      (sign
+        ? ""
+        : btn("Forgot password?", "resetForm()", "wide") +
+          btn("Existing phone account", "legacyLogin()", "wide")) +
       btn(
         sign ? "Already registered? Log in" : "Create an account",
         `auth(${!sign})`,
@@ -357,6 +295,93 @@ function auth(sign = false, role = "Buyer") {
           "</div><p><small>Shared demo accounts · simulated payments only. Use sample information.</small></p>"
         : ""),
   );
+}
+
+function legacyLogin() {
+  modal(
+    "Phone login",
+    form(
+      "login",
+      field("phone", "Phone number", "", "tel") +
+        field("password", "Password", "", "password"),
+      "Log in",
+    ) + btn("Use email", "auth()", "wide"),
+  );
+}
+function resetForm() {
+  modal(
+    "Reset password",
+    form(
+      "reset",
+      field("email", "Email address", "", "email"),
+      "Send reset link",
+    ) + btn("Back to login", "auth()", "wide"),
+  );
+}
+function profileSetup() {
+  modal(
+    "Finish your profile",
+    form(
+      "complete",
+      sel("role", "I am a", roles.slice(0, 3), selectedRole) +
+        field("name", "Full name") +
+        field("location", "Town and state") +
+        field("phone", "Nigerian contact number", "", "tel") +
+        "<small>For delivery contact only. No SMS will be sent.</small>",
+      "Finish registration",
+    ),
+  );
+}
+async function emailFlow(mode, b = {}, f = dlg) {
+  const buttons = f.querySelectorAll("button");
+  buttons.forEach((x) => (x.disabled = true));
+  try {
+    const sdk = await import("/email.js");
+    if (mode === "resend") {
+      await sdk.resend();
+      return warn("Verification email sent. Check your inbox and spam folder.");
+    }
+    const idToken = ["check", "complete"].includes(mode)
+      ? await sdk.token()
+      : await sdk.authenticate(mode, b.email.trim(), b.password);
+    if (mode === "reset")
+      return modal(
+        "Check your inbox",
+        "<p>If your account exists, follow the password reset link in your email.</p>" +
+          btn("Log in", "auth()", "green wide"),
+      );
+    if (!idToken)
+      return modal(
+        "Verify your email",
+        "<p>" +
+          (mode === "register"
+            ? "We sent a verification link to "
+            : "Verification required for ") +
+          e(b.email) +
+          ". Open the link, then return here. If you closed this page, log in to finish.</p>" +
+          btn("I verified my email", "emailFlow('check')", "green wide") +
+          btn("Resend verification email", "emailFlow('resend')", "wide") +
+          btn("Back to login", "auth()", "wide"),
+      );
+    await send("email", { idToken, ...(mode === "complete" ? b : {}) });
+  } catch (err) {
+    warn(
+      {
+        "auth/operation-not-allowed":
+          "Enable Email/Password in Firebase Authentication first.",
+        "auth/configuration-not-found":
+          "Email sign-in is unavailable. Check Firebase settings.",
+        "auth/email-already-in-use":
+          "Email already registered. Log in to continue or resend verification.",
+        "auth/invalid-credential": "Check your email and password.",
+        "auth/invalid-email": "Enter a valid email address.",
+        "auth/too-many-requests": "Please wait before trying again.",
+        "auth/network-request-failed": "Check your connection and try again.",
+      }[err.code] || err.message,
+    );
+  } finally {
+    buttons.forEach((x) => (x.disabled = false));
+  }
 }
 function about() {
   modal(

@@ -115,8 +115,8 @@ function check(ok, message = "Action unavailable") {
   if (!ok) throw Error(message);
 }
 const parties = (j) => [j.farmer, j.driver, j.buyer].filter(Boolean);
-const { verifyPhone } = require("./firebase");
-const { sms, verify, allow } = require("./verify");
+const { verifyEmail } = require("./firebase");
+const { allow } = require("./verify");
 const pool = process.env.DATABASE_URL
   ? new (require("pg").Pool)({
       connectionString: process.env.DATABASE_URL,
@@ -131,16 +131,10 @@ app.post("/api", async (req, res) => {
     let b = req.body,
       a = b.action;
     const ip = req.headers["x-real-ip"] || req.ip;
-    if (a === "login" || a === "signup") allow(ip + a, 25);
-    if (a === "otp") {
-      check(sms);
-      await verify(b, ip);
-      return res.json({ sent: true });
-    }
-    if (a === "signup") {
-      if (sms) await verify(b, ip);
-      else await verifyPhone(b);
-    }
+    if (["login", "email"].includes(a)) allow(ip + a, 25);
+    const identity = a === "email" ? await verifyEmail(b) : null;
+    if (a === "signup" || a === "otp")
+      throw Error("Please refresh to use email registration.");
     let s;
     if (pool) {
       conn = await pool.connect();
@@ -175,28 +169,45 @@ app.post("/api", async (req, res) => {
       v.balance += value;
       v.ledger.unshift({ value, label, date: Date.now() });
     }
-    if (["signup", "login", "demo"].includes(a)) {
+    if (["email", "login", "demo"].includes(a)) {
       if (a === "demo") {
         check(demo);
-        u = users.find((v) => v.role === b.role && !v.password);
+        u = users.find(
+          (v) => v.role === b.role && !v.password && !v.firebaseUid,
+        );
       } else {
-        let phone = str("phone"),
-          p = str("password", 200);
-        u = users.find((v) => v.phone === phone);
-        if (!u && a === "login" && /^0[789][0-9]{9}$/.test(phone))
-          u = users.find((v) => v.phone === "+234" + phone.slice(1));
-        if (a === "signup") {
-          check(
-            !u && /^\+?\d{9,15}$/.test(phone),
-            "Enter an unused phone number with 9–15 digits",
+        if (identity) {
+          u = users.find((v) => v.firebaseUid === identity.firebaseUid);
+          if (!u) {
+            if (!b.role) {
+              if (conn) await conn.query("COMMIT");
+              return res.json({ needsProfile: true });
+            }
+            check(
+              ["Farmer", "Driver", "Buyer"].includes(b.role),
+              "Choose a valid role",
+            );
+            const phone = str("phone")
+              .replace(/[ ()-]/g, "")
+              .replace(/^0/, "+234");
+            check(
+              /^\+234[789]\d{9}$/.test(phone),
+              "Enter a Nigerian mobile number.",
+            );
+            u = account(b.role, str("name"), phone, str("location"));
+            users.push(u);
+          }
+          Object.assign(u, identity);
+        } else {
+          const phone = str("phone"),
+            p = str("password", 200);
+          u = users.find(
+            (v) =>
+              v.password &&
+              (v.phone === phone || v.phone === phone.replace(/^0/, "+234")),
           );
-          check(
-            ["Farmer", "Buyer", "Driver"].includes(b.role) && p.length >= 8,
-            "Use at least eight password characters",
-          );
-          u = account(b.role, str("name"), phone, str("location"), p);
-          users.push(u);
-        } else check(u && u.password === hash(p, u.id), "Invalid login");
+          check(u && u.password === hash(p, u.id), "Invalid login");
+        }
       }
       check(u);
       for (let k in sessions)
@@ -375,8 +386,7 @@ app.post("/api", async (req, res) => {
     } else if (a) save(s);
     const admin = u?.role === "Admin";
     res.json({
-      sms: true,
-      firebase: !sms,
+      authProvider: "firebase-email",
       demo,
       rates: s.rates,
       me: u ? { ...u, password: undefined } : null,

@@ -17,21 +17,18 @@ async function decode(token) {
   });
   return payload;
 }
-async function verifyPhone(b) {
-  if (
-    typeof b.idToken !== "string" ||
-    !b.idToken ||
-    b.idToken.length > 8192 ||
-    !/^\+234[789]\d{9}$/.test(b.phone)
-  )
-    throw Error("Verify your Nigerian mobile number first.");
+
+async function verifyEmail(b) {
+  if (typeof b.idToken !== "string" || !b.idToken || b.idToken.length > 8192)
+    throw Error("Log in with your verified email.");
   const claims = await module.exports.decode(b.idToken).catch(() => null);
   if (
     !claims?.sub ||
-    claims.firebase?.sign_in_provider !== "phone" ||
-    claims.phone_number !== b.phone ||
-    !(claims.auth_time >= Date.now() / 1000 - 300)
+    claims.firebase?.sign_in_provider !== "password" ||
+    claims.email_verified !== true ||
+    !claims.email
   )
-    throw Error("Phone verification failed or expired. Request a new code.");
+    throw Error("Verify your email and log in again.");
+  return { firebaseUid: claims.sub, email: claims.email };
 }
-module.exports = { verifyPhone, decode };
+module.exports = { verifyEmail, decode };
