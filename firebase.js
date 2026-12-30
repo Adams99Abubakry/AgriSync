@@ -1,11 +1,13 @@
-const { createRemoteJWKSet, jwtVerify } = require("jose");
+let keys;
 const project = "agrisync-1d790";
-const keys = createRemoteJWKSet(
-  new URL(
-    "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com",
-  ),
-);
 async function decode(token) {
+  const { jwtVerify, createRemoteJWKSet } = await import("jose");
+  keys ??= createRemoteJWKSet(
+    new URL(
+      "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com",
+    ),
+  );
+
   const { payload } = await jwtVerify(token, keys, {
     algorithms: ["RS256"],
     issuer: "https://securetoken.google.com/" + project,
